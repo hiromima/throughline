@@ -62,9 +62,16 @@ This predicate is the contract. Every adapter (TS `isCognitive`, shell
 
 ## 4. Reading (cursors)
 
-Each reader keeps its **own** cursor — the ts of the last consumed event.
-Reading returns cognitive events with `ts > cursor`, oldest-first, then advances
-the cursor.
+Each reader keeps its **own** cursor. A cursor records a high-watermark
+timestamp plus recently seen event fingerprints, so readers can tolerate normal
+sync lag: if an older event arrives after a later event was already consumed, it
+is still injected once as long as it is inside the scanned day window.
+
+Legacy cursor files may contain only the ISO timestamp of the last consumed
+event. Readers should accept that format and migrate it on the next read.
+
+Reading returns unseen cognitive events oldest-first, then updates the cursor
+with all scanned events so the next read does not replay them.
 
 > **Rule:** never share a cursor between two tools. One would mark events read
 > and the other would miss them.

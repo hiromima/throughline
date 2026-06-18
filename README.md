@@ -1,7 +1,7 @@
 # throughline
 
-**The cross-machine cognitive bus for AI agents.**
-The folder you already sync is the only backend — no server, no database. Append-only JSONL that any filesystem-capable AI can read and append.
+**A cross-machine handoff log for AI agents.**
+The folder you already sync is the only backend — no server, no database. Append-only JSONL that Claude Desktop, Claude Code, Codex, Gemini CLI, and any filesystem-capable AI can use to pass context across tools and machines.
 
 [![npm](https://img.shields.io/npm/v/@hiromima/throughline)](https://www.npmjs.com/package/@hiromima/throughline)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -11,13 +11,24 @@ The folder you already sync is the only backend — no server, no database. Appe
 
 ## Why
 
-Every AI memory tool ([mem0](https://github.com/mem0ai/mem0), [letta](https://github.com/letta-ai/letta), [claude-mem](https://github.com/thedotmack/claude-mem)…) assumes **one machine + a server/DB or a hosted API**. None give you the simplest possible substrate: a **file on a folder you already sync**, shared across **every machine and every AI** at once.
+Moving context between AI tools is still mostly manual: copy/paste from one chat,
+ask two local agents to chat with each other, or stand up a tool-specific
+memory/database. That works, but it makes handoffs fragile across different AI
+products and different machines.
 
-throughline isn't an "AI memory" product — it's a **vendor-neutral context protocol**:
+throughline takes a different path: it is a shared **handoff log**. Claude
+Desktop can leave a decision for Claude Code. Claude Code can leave implementation
+context for Codex. A laptop can leave work state for a desktop. Every reader keeps
+its own cursor, so each AI consumes the same stream independently.
+
+throughline is not an "AI memory" product like [mem0](https://github.com/mem0ai/mem0),
+[letta](https://github.com/letta-ai/letta), or [claude-mem](https://github.com/thedotmack/claude-mem).
+It does not extract memories, rank semantic matches, or run a retrieval service.
+It is a **vendor-neutral handoff protocol**:
 
 - **Zero infrastructure** — no daemon, no server, no database. The sync service you already run (Dropbox / Google Drive / Syncthing / iCloud) _is_ the transport.
-- **Cross-machine** — laptop, desktop, and home server share one stream. Every comparable tool is single-machine.
-- **AI-neutral** — Claude Code, Claude Desktop, Codex, Gemini CLI… anything that can read a file can join. One protocol, thin per-AI adapters — the _LSP model_ for AI context.
+- **Cross-machine** — laptop, desktop, and home server share one handoff stream.
+- **AI-neutral** — Claude Code, Claude Desktop, Codex, Gemini CLI… anything that can read a file can join. One protocol, thin per-AI adapters — the _LSP model_ for AI handoffs.
 - **append-only JSONL** — torn-write resilient, mergeable across machines, greppable.
 
 > **Honest boundary:** any AI that can reach the local filesystem participates. A pure cloud chat (e.g. vanilla ChatGPT web) cannot — its MCP is remote-only — so it needs a bridge that breaks the zero-infra property. See [`spec/PROTOCOL.md`](spec/PROTOCOL.md) §6.
@@ -59,6 +70,31 @@ export THROUGHLINE_ROOT="$HOME/Dropbox/.throughline"   # or any synced folder
 throughline emit milestone "shipped v1" "details here" --source my-agent
 throughline read --cursor ~/.throughline-cursor
 ```
+
+### CLI cursor behavior
+
+The CLI cursor is per-reader state, not a global stream lock. It records a
+timestamp watermark plus recently seen event fingerprints. That means a normal
+sync delay is safe: if another machine writes an older event after this machine
+has already consumed a newer one, `throughline read` still prints that delayed
+event once, as long as it is inside the scanned `--days` window.
+
+Existing cursor files that contain only an ISO timestamp are still accepted and
+migrated on the next read.
+
+## Why not Obsidian or SQLite?
+
+Obsidian is a strong human-readable knowledge base. You can sync a vault and ask
+AI tools to read Markdown notes. throughline targets a narrower machine-readable
+handoff contract instead: event envelopes, per-AI cursors, cognitive/ops
+separation, timestamp ordering, and thin adapters for agent startup hooks.
+
+SQLite is a strong local structured store. It is the better choice when one
+process or one server owns the database. A single SQLite database inside a
+consumer sync folder is a poor fit for multi-machine concurrent writes: locking,
+WAL files, partial sync, and conflicted copies make failure modes harder to
+reason about. throughline uses append-only JSONL because synced files can arrive
+late, conflict, or be inspected and merged by hand.
 
 ## Sync backends
 
@@ -124,6 +160,8 @@ throughline is a protocol; each AI joins via a thin adapter (see [`adapters/`](a
 
 **Cursor rule:** each AI keeps its _own_ cursor file. Sharing a cursor between
 tools makes one mark events read and the other miss them — the one hard rule.
+The CLI cursor tracks recently seen event fingerprints as well as a timestamp,
+so events that arrive late from a synced folder are still injected once.
 
 ## Develop
 

@@ -37,17 +37,18 @@ function main(argv: string[]): number {
     const cursor = new Cursor(cursorPath);
     const days = Number(flag(rest, "days") ?? 2);
     const stream = new Stream({ root });
-    const events = stream.read({ sinceTs: cursor.read(), days });
-    if (events.length === 0) {
+    const events = stream.read({ days });
+    const unread = cursor.unread(events);
+    if (unread.length === 0) {
       console.log("[throughline] no new cognitive events");
     } else {
-      console.log(`[throughline] ${events.length} cognitive event(s):`);
-      for (const e of events.slice(-15)) {
+      console.log(`[throughline] ${unread.length} cognitive event(s):`);
+      for (const e of unread) {
         const m = e.machine ? `@${e.machine}` : "";
         console.log(`  [${e.source}${m}] ${e.type}: ${e.summary}`);
       }
     }
-    cursor.stampNow();
+    cursor.checkpoint(events);
     return 0;
   }
 

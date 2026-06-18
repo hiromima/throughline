@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Stream } from "../src/stream.js";
@@ -92,6 +92,42 @@ describe("Stream.read", () => {
     // strictly greater than first.ts -> the first event is excluded
     expect(events.find((e) => e.summary === "old")).toBeUndefined();
   });
+
+  it("returns events sorted by timestamp", () => {
+    const s = new Stream({ root });
+    const newer = {
+      ts: "2026-06-18T00:00:02.000Z",
+      schema: "throughline/v1",
+      kind: "cognitive",
+      source: "a",
+      machine: "m",
+      type: "work_log",
+      summary: "newer",
+    } as const;
+    const older = { ...newer, ts: "2026-06-18T00:00:01.000Z", summary: "older" };
+    const fileDate = new Date().toISOString().slice(0, 10);
+    const streamFile = join(root, `stream-${fileDate}.jsonl`);
+    const lines = [newer, older].map((e) => JSON.stringify(e)).join("\n");
+    writeFileSync(streamFile, `${lines}\n`);
+
+    expect(s.read({ days: 1 }).map((e) => e.summary)).toEqual(["older", "newer"]);
+  });
+
+  it("can include non-cognitive ops files when requested", () => {
+    const s = new Stream({ root, source: "code" });
+    s.emit({ source: "code", type: "milestone", summary: "keep me" });
+    s.emit({
+      source: "watchdog",
+      type: "kill",
+      summary: "include me",
+      kind: "ops",
+    });
+
+    expect(s.read({ includeNonCognitive: true }).map((e) => e.summary)).toEqual([
+      "keep me",
+      "include me",
+    ]);
+  });
 });
 
 describe("Cursor", () => {
@@ -100,5 +136,49 @@ describe("Cursor", () => {
     expect(c.read()).toBe("");
     c.write("2026-06-02T00:00:00Z");
     expect(c.read()).toBe("2026-06-02T00:00:00Z");
+  });
+
+  it("keeps delayed older events unread until seen", () => {
+    const c = new Cursor(join(root, "cur"));
+    const newer = {
+      ts: "2026-06-18T00:00:02.000Z",
+      schema: "throughline/v1",
+      kind: "cognitive",
+      source: "a",
+      machine: "m",
+      type: "work_log",
+      summary: "newer",
+    } as const;
+    const delayed = {
+      ...newer,
+      ts: "2026-06-18T00:00:01.000Z",
+      summary: "delayed",
+    };
+
+    c.checkpoint([newer]);
+    expect(c.unread([delayed, newer]).map((e) => e.summary)).toEqual(["delayed"]);
+    c.checkpoint([delayed, newer]);
+    expect(c.unread([delayed, newer])).toEqual([]);
+  });
+
+  it("migrates legacy timestamp cursors without replaying older events", () => {
+    const c = new Cursor(join(root, "cur"));
+    c.write("2026-06-18T00:00:02.000Z");
+    const old = {
+      ts: "2026-06-18T00:00:01.000Z",
+      schema: "throughline/v1",
+      kind: "cognitive",
+      source: "a",
+      machine: "m",
+      type: "work_log",
+      summary: "old",
+    } as const;
+    const fresh = {
+      ...old,
+      ts: "2026-06-18T00:00:03.000Z",
+      summary: "fresh",
+    };
+
+    expect(c.unread([old, fresh]).map((e) => e.summary)).toEqual(["fresh"]);
   });
 });
