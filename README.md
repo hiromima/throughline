@@ -60,6 +60,17 @@ throughline emit milestone "shipped v1" "details here" --source my-agent
 throughline read --cursor ~/.throughline-cursor
 ```
 
+### CLI cursor behavior
+
+The CLI cursor is per-reader state, not a global stream lock. It records a
+timestamp watermark plus recently seen event fingerprints. That means a normal
+sync delay is safe: if another machine writes an older event after this machine
+has already consumed a newer one, `throughline read` still prints that delayed
+event once, as long as it is inside the scanned `--days` window.
+
+Existing cursor files that contain only an ISO timestamp are still accepted and
+migrated on the next read.
+
 ## Sync backends
 
 throughline never syncs anything itself — it rides a folder your sync app keeps
@@ -124,6 +135,8 @@ throughline is a protocol; each AI joins via a thin adapter (see [`adapters/`](a
 
 **Cursor rule:** each AI keeps its _own_ cursor file. Sharing a cursor between
 tools makes one mark events read and the other miss them — the one hard rule.
+The CLI cursor tracks recently seen event fingerprints as well as a timestamp,
+so events that arrive late from a synced folder are still injected once.
 
 ## Develop
 

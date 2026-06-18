@@ -80,24 +80,27 @@ export class Stream {
     const since = opts.sinceTs ?? "";
     const out: StreamEvent[] = [];
     const now = Date.now();
+    const prefixes = opts.includeNonCognitive ? ["stream", "ops"] : ["stream"];
     for (let i = days - 1; i >= 0; i--) {
       const d = new Date(now - i * 86_400_000);
-      const file = join(this.root, `stream-${utcDate(d)}.jsonl`);
-      if (!existsSync(file)) continue;
-      for (const line of readFileSync(file, "utf8").split("\n")) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        let e: StreamEvent;
-        try {
-          e = JSON.parse(trimmed) as StreamEvent;
-        } catch {
-          continue; // tolerate a torn final line (append-only resilience)
+      for (const prefix of prefixes) {
+        const file = join(this.root, `${prefix}-${utcDate(d)}.jsonl`);
+        if (!existsSync(file)) continue;
+        for (const line of readFileSync(file, "utf8").split("\n")) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          let e: StreamEvent;
+          try {
+            e = JSON.parse(trimmed) as StreamEvent;
+          } catch {
+            continue; // tolerate a torn final line (append-only resilience)
+          }
+          if (since && (e.ts ?? "") <= since) continue;
+          if (!opts.includeNonCognitive && !isCognitive(e)) continue;
+          out.push(e);
         }
-        if (since && (e.ts ?? "") <= since) continue;
-        if (!opts.includeNonCognitive && !isCognitive(e)) continue;
-        out.push(e);
       }
     }
-    return out;
+    return out.sort((a, b) => (a.ts ?? "").localeCompare(b.ts ?? ""));
   }
 }
